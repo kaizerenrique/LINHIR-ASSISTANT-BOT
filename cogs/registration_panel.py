@@ -93,6 +93,8 @@ class RegistrationModal(discord.ui.Modal, title="Registro de personaje"):
             await interaction.followup.send("❌ Error interno.", ephemeral=True)
             return
 
+        decision = identity_cog._normalize_decision(decision, character)
+
         try:
             actions = await identity_cog._dispatch_role_changes(
                 member, decision, character,

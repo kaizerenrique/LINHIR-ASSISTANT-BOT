@@ -186,8 +186,8 @@ class IdentityCog(commands.Cog):
             )
             return
 
-        decision     = result["decision"]
         character    = result.get("character", {})
+        decision     = self._normalize_decision(result["decision"], character)
         allied_guild = result.get("allied_guild")
         previous     = result.get("previous_state", {})
 
@@ -285,8 +285,8 @@ class IdentityCog(commands.Cog):
         )
 
     async def _apply_and_respond(self, interaction, target_member, result, birthdate_iso):
-        decision     = result["decision"]
         character    = result.get("character", {})
+        decision     = self._normalize_decision(result["decision"], character)
         allied_guild = result.get("allied_guild")
         previous     = result.get("previous_state", {})
 
@@ -387,6 +387,21 @@ class IdentityCog(commands.Cog):
         if decision == "allied":
             return await self._apply_allied(member, character, allied_guild or {}, previous_state)
         return await self._apply_public(member, character, previous_state=previous_state)
+
+    @staticmethod
+    def _normalize_decision(decision: str, character: dict) -> str:
+        guild_name = character.get("guild_name")
+        if (
+            decision != "member"
+            and isinstance(guild_name, str)
+            and guild_name.strip().casefold() == Config.GUILD_NAME.strip().casefold()
+        ):
+            logger.warning(
+                "La API clasificó como %s a un personaje de %s; se aplicarán roles de miembro.",
+                decision, Config.GUILD_NAME,
+            )
+            return "member"
+        return decision
 
     async def _apply_member(self, member, character, previous_state=None) -> dict:
         linhir_role  = member.guild.get_role(Config.LINHIR_ROLE_ID)
