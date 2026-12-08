@@ -51,12 +51,13 @@ class APIClient:
         path: str,
         data: dict | None = None,
         retries: int = 2,
-    ) -> tuple[dict, int]:
+    ) -> tuple[dict | list, int]:
         """
         Request autenticado con reintentos exponenciales.
         Soporta GET, POST, PUT, DELETE.
 
-        Retorna siempre (dict, status_code). Nunca lanza excepción de red.
+        Retorna siempre (body, status_code). Nunca lanza excepción de red.
+        Cualquier 2xx se considera éxito (200, 201, ...).
         Distingue 401 (auth) y 403 (permisos) para logging apropiado.
         """
         session = await cls.get_session()
@@ -83,6 +84,9 @@ class APIClient:
                         )
 
                     if resp.status == 403:
+                        detail = ""
+                        if isinstance(body, dict):
+                            detail = body.get("message") or body.get("error") or ""
                         logger.error(
                             "⛔ Token sin ability suficiente para %s %s: %s",
                             method, path, body,
@@ -90,12 +94,13 @@ class APIClient:
                         raise AuthorizationError(
                             "El bot no tiene permisos para este comando. "
                             "Verifica las abilities del token."
+                            + (f" Detalle: {detail}" if detail else "")
                         )
 
                     # --- MANEJO DE ERRORES DE LARAVEL ---
                     if resp.status >= 400:
                         logger.warning("API %s %s → %s: %s", method, path, resp.status, body)
-                        
+
                         # Error de validación (422 Unprocessable Entity)
                         if resp.status == 422 and isinstance(body, dict) and "errors" in body:
                             errors = body["errors"]
@@ -103,14 +108,18 @@ class APIClient:
                                 first_error = list(errors.values())[0][0]
                                 return {"error": first_error}, 422
                             return {"error": body.get("message", "Datos inválidos.")}, 422
-                        
-                        # Error interno del servidor (500)
-                        if resp.status == 500:
-                            return {"error": "Error interno en el servidor de Linhir. Revisa los logs."}, 500
-                        
-                        # Otros errores
+
+                        # Error interno del servidor (500): conservar el motivo
+                        # cuando Laravel lo envía (ej. rejected() de identidad).
+                        if resp.status >= 500:
+                            if isinstance(body, dict) and (body.get("reason") or body.get("message")):
+                                return body, resp.status
+                            return {"error": "Error interno en el servidor de Linhir. Revisa los logs."}, resp.status
+
+                        # Otros errores (400-499): el cuerpo ya trae reason/message.
                         return body, resp.status
 
+                    # Cualquier 2xx es éxito (200, 201, 204...)
                     return body, resp.status
 
             except (AuthenticationError, AuthorizationError):
@@ -129,7 +138,7 @@ class APIClient:
         return {"error": str(last_error)}, 500
 
     @classmethod
-    async def _get(cls, path: str, retries: int = 2) -> tuple[dict, int]:
+    async def _get(cls, path: str, retries: int = 2) -> tuple[dict | list, int]:
         """Atajo para GET."""
         return await cls._request("GET", path, None, retries)
 
@@ -281,14 +290,6 @@ class APIClient:
     @classmethod
     async def cta_cancel(cls, cta_id: int) -> tuple[dict, int]:
         return await cls._request("POST", f"/ctas/{int(cta_id)}/cancel")
-
-    @classmethod
-    async def get_pending_reminders(cls) -> tuple[dict, int]:
-        return await cls._get("/ctas/pending-reminders")
-
-    @classmethod
-    async def mark_reminder_sent(cls, cta_id: int) -> tuple[dict, int]:
-        return await cls._request("POST", f"/ctas/{int(cta_id)}/reminder-sent")
 
     @classmethod
     async def get_ctas(cls, status: str | None = None, paid: bool | None = None, limit: int = 20, offset: int = 0, order: str = "desc") -> tuple[dict, int]:

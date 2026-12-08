@@ -1,10 +1,14 @@
 """Cog de CTAs: creación, inscripción, ausencias, pagos, anuncios y voz.
 
 Arquitectura de los botones:
-  - Los mensajes de CTA contienen botones con custom_id dinámicos:
+  - Los mensajes de CTA contienen dos botones con custom_id dinámicos
+    (exactamente los mismos que publica la web):
       linhir:cta:join:{id}
       linhir:cta:absent:{id}
-      linhir:cta:refresh:{id}
+
+  - El antiguo `linhir:cta:refresh:{id}` se sigue aceptando en el listener
+    por retrocompatibilidad con mensajes ya publicados, pero las nuevas
+    vistas ya no lo incluyen.
 
   - Como los custom_id varían por CTA, NO se pueden registrar con
     `bot.add_view()` (esa API requiere custom_id únicos y constantes).
@@ -19,10 +23,16 @@ Arquitectura de los botones:
     cog) como `cta:*` (formato usado por versiones anteriores del bot),
     garantizando retrocompatibilidad con mensajes ya publicados.
 
-Nuevas funcionalidades:
-  - Anuncios diferidos: El bot revisa CTAs sin anunciar y las publica.
-  - Canales de voz automáticos: Crea el canal 10 min antes y lo borra al quedar vacío.
-  - Medición de asistencia: Cuenta los segundos que un usuario pasa en el canal de voz.
+Funcionalidades:
+  - Anuncios diferidos: El bot revisa CTAs sin anunciar y las publica con
+    el mismo formato de embed que la web.
+  - Canales de voz automáticos: Crea el canal 10 min antes y lo elimina
+    cuando la CTA ya inició/terminó y el canal quedó vacío.
+  - Medición de asistencia: Cuenta los segundos que un usuario pasa en el
+    canal de voz.
+
+  - Los recordatorios por DM los envía la web (scheduler
+    `ctas:send-reminders`); el bot no los duplica.
 """
 
 import logging
@@ -289,8 +299,7 @@ class WeaponSelectView(discord.ui.View):
 
             msg = await channel.fetch_message(self.message_id)
             embed = build_cta_embed(result["cta"])
-            new_view = CtaAnnouncementView(cta_id=self.cta_id)
-            await msg.edit(embed=embed, view=new_view)
+            await msg.edit(embed=embed, view=build_cta_view(result["cta"]))
         except Exception as exc:
             logger.warning(
                 "No se pudo refrescar el mensaje público de la CTA #%s: %s",
@@ -299,12 +308,12 @@ class WeaponSelectView(discord.ui.View):
 
 
 # ===================================================================== #
-#             Vista pública: Unirse / Ausente / Refresh                 #
+#                  Vista pública: Unirse / Ausente                      #
 # ===================================================================== #
 
 class CtaAnnouncementView(discord.ui.View):
     """
-    Vista pública del mensaje de CTA.
+    Vista pública del mensaje de CTA (misma estructura que la web).
 
     IMPORTANTE: esta vista es SOLO VISUAL. Los custom_id de los botones
     son dinámicos (contienen el ID de la CTA), por lo que no se puede
@@ -314,6 +323,10 @@ class CtaAnnouncementView(discord.ui.View):
     Los callbacks definidos aquí NUNCA se ejecutan (la vista no está
     registrada con add_view). Se definen únicamente para que los
     botones se rendericen con el estilo, emoji y custom_id correctos.
+
+    La web publica exactamente estos dos botones; el antiguo botón de
+    refresco se mantiene solo por compatibilidad con mensajes ya
+    publicados (ver CTA_REFRESH_RE).
     """
 
     def __init__(self, cta_id: int, timeout: int | None = None):
@@ -321,9 +334,8 @@ class CtaAnnouncementView(discord.ui.View):
         self.cta_id = cta_id
 
         # custom_ids con formato "linhir:cta:*" (compatible con la web)
-        self.join_btn.custom_id    = f"linhir:cta:join:{cta_id}"
-        self.absent_btn.custom_id  = f"linhir:cta:absent:{cta_id}"
-        self.refresh_btn.custom_id = f"linhir:cta:refresh:{cta_id}"
+        self.join_btn.custom_id   = f"linhir:cta:join:{cta_id}"
+        self.absent_btn.custom_id = f"linhir:cta:absent:{cta_id}"
 
     @discord.ui.button(
         label="Unirse",
@@ -337,20 +349,11 @@ class CtaAnnouncementView(discord.ui.View):
 
     @discord.ui.button(
         label="Ausente",
-        style=discord.ButtonStyle.danger,
-        emoji="🚫",
+        style=discord.ButtonStyle.secondary,
+        emoji="⏰",
         row=0,
     )
     async def absent_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Callback no ejecutado: la lógica está en on_interaction
-        pass
-
-    @discord.ui.button(
-        label="🔄",
-        style=discord.ButtonStyle.secondary,
-        row=1,
-    )
-    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Callback no ejecutado: la lógica está en on_interaction
         pass
 
@@ -444,171 +447,178 @@ class AnnouncementTimeView(discord.ui.View):
 #                        Constructor de embed                           #
 # ===================================================================== #
 
-def _build_weapons_field(
+# Formato idéntico al CtaEmbedBuilder de la web para que el mensaje no
+# cambie de aspecto según quién lo publique (web o bot).
+_WEB_FOOTER_TEXT = "Linhir · CTA gestionada por staff"
+
+
+def _truncate(text: str, limit: int) -> str:
+    """Recorta con elipsis respetando el límite de Discord."""
+    if len(text) <= limit:
+        return text
+    return text[: max(0, limit - 1)] + "…"
+
+
+def _build_weapons_fields(
     weapons: list[dict],
-    occupancy: dict[int, str],
-) -> tuple[str, int]:
+    occupancy: dict,
+) -> tuple[list[tuple[str, str]], int, int]:
     """
-    Construye el texto del field "Armas y asignación" respetando el
-    límite de 1024 caracteres de Discord.
+    Construye los fields "Armas y asignación" igual que la web.
 
-    Retorna: (texto, cantidad_ocupadas)
+    Divide las líneas en varios fields si superan los 1024 caracteres y
+    numera cada arma. Retorna (fields, asignadas, total_armas).
     """
+    total = len(weapons)
     if not weapons:
-        return ("*Sin armas definidas*", 0)
+        return [("⚔️ Armas y asignación (0/0)", "*Sin armas definidas*")], 0, 0
 
-    lineas: list[str] = []
-    for w in weapons:
-        icon = sanitize_emoji(w.get("weapon_icon")) or "•"
-        name = w.get("weapon_name", "—")
-        taken = occupancy.get(w["id"])
-        if taken:
-            lineas.append(f"{icon} **{name}** — 🔒 {taken}")
+    lines: list[str] = []
+    assigned = 0
+    for index, weapon in enumerate(weapons):
+        icon = sanitize_emoji(weapon.get("weapon_icon")) or "•"
+        occupant = occupancy.get(weapon.get("id"))
+        if occupant:
+            assigned += 1
+            state = f"🔒 **{occupant}**"
         else:
-            lineas.append(f"{icon} {name} — ⚪ *libre*")
+            state = "⚪ *disponible*"
+        lines.append(
+            f"`{index + 1:>2}.` {icon} {weapon.get('weapon_name', '—')} — {state}"
+        )
 
-    # Acumular líneas hasta acercarse a 1024 con margen para el sufijo
-    suffix_margin = 60
-    max_len = _FIELD_VALUE_MAX - suffix_margin
-    out: list[str] = []
-    total_len = 0
-    shown = 0
+    chunks: list[str] = []
+    current = ""
+    for line in lines:
+        candidate = line if not current else f"{current}\n{line}"
+        if len(candidate) > _FIELD_VALUE_MAX and current:
+            chunks.append(current)
+            current = line
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
 
-    for linea in lineas:
-        extra = (1 if shown > 0 else 0) + len(linea)
-        if total_len + extra > max_len:
-            break
-        out.append(linea)
-        total_len += extra
-        shown += 1
+    fields: list[tuple[str, str]] = []
+    total_chunks = len(chunks)
+    for index, chunk in enumerate(chunks):
+        continuation = f" ({index + 1}/{total_chunks})" if total_chunks > 1 else ""
+        fields.append(
+            (f"⚔️ Armas y asignación ({assigned}/{total}){continuation}", chunk)
+        )
 
-    texto = "\n".join(out)
-    if shown < len(lineas):
-        texto += f"\n… y **{len(lineas) - shown}** más (ver en la web)"
-
-    # Red de seguridad final
-    if len(texto) > _FIELD_VALUE_MAX:
-        texto = texto[: _FIELD_VALUE_MAX - 1] + "…"
-
-    return (texto, len(occupancy))
+    return fields, assigned, total
 
 
 def build_cta_embed(cta: dict) -> discord.Embed:
-    """Construye el embed público de una CTA con ocupación de armas."""
-    cta_id = cta.get("id", "?")
-    title = (cta.get("title") or "—")[:250]
-    location = cta.get("location") or "—"
+    """Embed público de CTA con el mismo formato que usa la web."""
     status = cta.get("status", "scheduled")
-    paid = cta.get("paid", False)
     composition = cta.get("composition") or {}
     weapons = composition.get("weapons") or []
     participants = cta.get("participants") or []
-    
-    # Nuevos campos
-    visibility = cta.get("visibility", "linhir")
-    loot_type = cta.get("loot_type", "taxed_split")
 
-    color_map = {
-        "scheduled": Config.EMBED_COLOR,
-        "cancelled": 0xFF5252,
-        "completed": 0x5CCB45,
-    }
-    color = color_map.get(status, Config.EMBED_COLOR)
-    
-    vis_icon = "🤝" if visibility == "alliance" else "🛡️"
-    vis_txt = "Alianza HRL" if visibility == "alliance" else "Solo Linhir"
-    
-    loot_map = {
-        "full_split": "Full Split (Sin impuestos)",
-        "taxed_split": "Split con Impuesto (15%)",
-        "pro_guild": "Pro-Gremio (Todo al banco)"
-    }
-    loot_txt = loot_map.get(loot_type, loot_type)
+    # La web considera ocupada cualquier arma asignada (ausente libera el arma).
+    occupancy: dict = {}
+    for participant in participants:
+        weapon_id = participant.get("composition_weapon_id")
+        if weapon_id and participant.get("user_name"):
+            occupancy[weapon_id] = participant["user_name"]
+
+    weapon_fields, assigned, total = _build_weapons_fields(weapons, occupancy)
+
+    location = cta.get("location") or "—"
+    composition_name = composition.get("name") or "—"
+    reminder_minutes = cta.get("reminder_minutes") or 10
+    raw_title = cta.get("title") or "—"
+
+    if status == "cancelled":
+        title = f"❌ [CANCELADA] {raw_title}"
+        description = (
+            "❌ **Esta CTA ha sido CANCELADA.**\n\n"
+            f"**📍 Ubicación:** {location}\n"
+            f"**🎭 Composición:** {composition_name}"
+        )
+        color = 0x6D6D6D
+    elif status == "completed":
+        title = f"✅ [COMPLETADA] {raw_title}"
+        description = (
+            "✅ **Esta CTA ha finalizado.**\n\n"
+            f"**📍 Ubicación:** {location}\n"
+            f"**🎭 Composición:** {composition_name}\n\n"
+            f"**Ocupación final:** `{assigned}/{total}`"
+        )
+        color = 0x5CCB45
+    else:
+        title = f"⚔️ {raw_title}"
+        description = (
+            f"**📍 Ubicación:** {location}\n"
+            f"**🎭 Composición:** {composition_name}\n\n"
+            f"**Ocupación:** `{assigned}/{total}` armas reservadas por staff\n\n"
+            "🔒 Reservado · ⚪ Disponible para unirse con el botón\n\n"
+            "> Pulsa **Unirse** para escoger un arma libre. "
+            "Las armas reservadas (🔒) no se pueden tomar."
+        )
+        color = Config.EMBED_COLOR
 
     embed = discord.Embed(
-        title=f"⚔️ {title}",
-        description=(
-            f"📍 **{location}**\n"
-            f"{vis_icon} **{vis_txt}** | 💰 **{loot_txt}**\n"
-            f"🎭 Composición: **{composition.get('name', '—')}**"
-        ),
+        title=_truncate(title, 253),
+        description=_truncate(description, 4093),
         color=color,
+        timestamp=discord.utils.utcnow(),
     )
 
-    # Fechas
     start_iso = cta.get("start_time")
+    try:
+        start_ts = int(
+            datetime.fromisoformat(str(start_iso).replace("Z", "+00:00")).timestamp()
+        )
+        start_value = f"<t:{start_ts}:F> (<t:{start_ts}:R>)"
+    except (ValueError, TypeError, AttributeError):
+        start_value = str(start_iso or "—")
+
     end_iso = cta.get("end_time")
-    if start_iso:
-        try:
-            start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
-            ts = int(start_dt.timestamp())
-            embed.add_field(name="⏰ Inicio", value=f"<t:{ts}:F>\n(<t:{ts}:R>)", inline=True)
-        except (ValueError, TypeError):
-            embed.add_field(name="⏰ Inicio", value=start_iso, inline=True)
+    try:
+        end_ts = int(
+            datetime.fromisoformat(str(end_iso).replace("Z", "+00:00")).timestamp()
+        )
+        end_value = f"<t:{end_ts}:t>"
+    except (ValueError, TypeError, AttributeError):
+        end_value = str(end_iso or "—")
 
-    if end_iso:
-        try:
-            end_dt = datetime.fromisoformat(end_iso.replace("Z", "+00:00"))
-            ts = int(end_dt.timestamp())
-            embed.add_field(name="🏁 Fin", value=f"<t:{ts}:t>", inline=True)
-        except (ValueError, TypeError):
-            embed.add_field(name="🏁 Fin", value=end_iso, inline=True)
+    embed.add_field(name="⏰ Inicio", value=_truncate(start_value, 1024), inline=True)
+    embed.add_field(name="🏁 Fin", value=_truncate(end_value, 1024), inline=True)
+    embed.add_field(
+        name="🔔 Recordatorio",
+        value=_truncate(f"{reminder_minutes} min antes", 1024),
+        inline=True,
+    )
 
-    # Estado
-    if status == "cancelled":
-        embed.add_field(name="Estado", value="❌ **Cancelada**", inline=True)
-    elif status == "completed":
-        estado_txt = "✅ Completada"
-        if paid: estado_txt += " · 💵 Pagada"
-        embed.add_field(name="Estado", value=estado_txt, inline=True)
-    elif paid:
-        embed.add_field(name="Estado", value="💵 **Pagada**", inline=True)
-
-    # Ocupación por arma
-    occupancy: dict[int, str] = {}
-    for p in participants:
-        if p.get("status") == "confirmed" and p.get("composition_weapon_id"):
-            occupancy[p["composition_weapon_id"]] = p["user_name"]
-
-    if weapons:
-        armas_text, ocupadas = _build_weapons_field(weapons, occupancy)
+    for field_name, field_value in weapon_fields:
         embed.add_field(
-            name=f"🎭 Armas ({ocupadas}/{len(weapons)} ocupadas)",
-            value=armas_text,
+            name=_truncate(field_name, 256),
+            value=_truncate(field_value, _FIELD_VALUE_MAX),
             inline=False,
         )
 
-    # Confirmados / Ausentes
-    confirmed = [p for p in participants if p.get("status") == "confirmed"]
-    absent    = [p for p in participants if p.get("status") == "absent"]
-
-    if confirmed:
-        names = ", ".join(p["user_name"] for p in confirmed[:15])
-        if len(confirmed) > 15:
-            names += f" (+{len(confirmed) - 15})"
-        embed.add_field(
-            name=f"✅ Confirmados ({len(confirmed)})",
-            value=names[:1024],
-            inline=False,
-        )
-
-    if absent:
-        names = ", ".join(p["user_name"] for p in absent[:10])
-        if len(absent) > 10:
-            names += f" (+{len(absent) - 10})"
-        embed.add_field(
-            name=f"🚫 Ausentes ({len(absent)})",
-            value=names[:1024],
-            inline=False,
-        )
-
-    # Imagen (si existe)
     image_url = cta.get("image_url")
     if image_url:
         embed.set_image(url=image_url)
 
-    embed.set_footer(text=f"CTA #{cta_id} · {Config.GUILD_NAME}")
+    embed.set_footer(
+        text=_truncate(_WEB_FOOTER_TEXT, 2048),
+        icon_url=f"{Config.API_BASE_URL}/imagenes/escudo_512x512.png",
+    )
     return embed
+
+
+def build_cta_view(cta: dict) -> CtaAnnouncementView | None:
+    """Vista pública de la CTA, o None si ya no admite inscripciones."""
+    if cta.get("status") != "scheduled":
+        return None
+    try:
+        return CtaAnnouncementView(int(cta["id"]))
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 # ===================================================================== #
@@ -627,13 +637,11 @@ class CtasCog(commands.Cog):
 
     async def cog_load(self):
         await self._verify_cta_publications()
-        self.reminder_loop.start()
         self.announcement_loop.start()
         self.voice_channel_loop.start()
         self.empty_channel_cleanup_loop.start()
 
     async def cog_unload(self):
-        self.reminder_loop.cancel()
         self.announcement_loop.cancel()
         self.voice_channel_loop.cancel()
         self.empty_channel_cleanup_loop.cancel()
@@ -752,8 +760,7 @@ class CtasCog(commands.Cog):
             result, status = await APIClient.get_cta(cta_id)
             if status == 200 and result.get("success"):
                 embed = build_cta_embed(result["cta"])
-                new_view = CtaAnnouncementView(cta_id=cta_id)
-                await interaction.message.edit(embed=embed, view=new_view)
+                await interaction.message.edit(embed=embed, view=build_cta_view(result["cta"]))
         except Exception as exc:
             logger.warning("No se pudo refrescar CTA #%s: %s", cta_id, exc)
 
@@ -761,46 +768,9 @@ class CtasCog(commands.Cog):
     #                     Tareas en segundo plano                        #
     # ================================================================== #
 
-    @tasks.loop(seconds=60)
-    async def reminder_loop(self):
-        try:
-            result, status = await APIClient.get_pending_reminders()
-            if status != 200 or not result.get("success"): return
-
-            for cta in result.get("ctas", []):
-                cta_id = cta["id"]
-                participants = cta.get("confirmed_participants") or []
-                
-                if not participants:
-                    await APIClient.mark_reminder_sent(cta_id)
-                    continue
-
-                start_iso = cta.get("start_time")
-                start_fmt = start_iso
-                try:
-                    start_dt = datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
-                    start_fmt = f"<t:{int(start_dt.timestamp())}:R>"
-                except (ValueError, TypeError, AttributeError):
-                    pass
-
-                body = f"🔔 **Recordatorio de CTA**\n\n**{cta.get('title', '—')}**\n📍 {cta.get('location', '—')}\n⏰ Inicia {start_fmt}\n\n¡No olvides asistir!"
-
-                for p in participants:
-                    uid = p.get("discord_user_id")
-                    if not uid: continue
-                    try:
-                        user = await self.bot.fetch_user(int(uid))
-                        await user.send(body)
-                    except (discord.Forbidden, discord.NotFound):
-                        pass
-                    except discord.HTTPException as exc:
-                        logger.warning("DM fallo para %s: %s", uid, exc)
-
-                await APIClient.mark_reminder_sent(cta_id)
-                logger.info("Recordatorio CTA #%s enviado", cta_id)
-
-        except Exception as exc:
-            logger.exception("Error en reminder_loop: %s", exc)
+    # NOTA: los recordatorios por DM de las CTAs los envía la web mediante
+    # el scheduler `ctas:send-reminders` + SendCtaReminderJob. El bot no
+    # duplica esa tarea para evitar DMs dobles.
 
     @tasks.loop(seconds=60)
     async def announcement_loop(self):
@@ -822,8 +792,18 @@ class CtasCog(commands.Cog):
                 channel = self.bot.get_channel(channel_id)
                 if not channel: continue
 
-                embed = build_cta_embed(cta)
-                view = CtaAnnouncementView(cta_id=cta_id)
+                # /pending-announcements no incluye participantes; se recarga
+                # la CTA completa para que el embed muestre la ocupación real.
+                cta_payload = cta
+                try:
+                    full_result, full_status = await APIClient.get_cta(cta_id)
+                    if full_status == 200 and full_result.get("success"):
+                        cta_payload = full_result["cta"]
+                except (AuthenticationError, AuthorizationError):
+                    pass
+
+                embed = build_cta_embed(cta_payload)
+                view = build_cta_view(cta_payload)
                 content = f"<@&{role_id}>" if role_id else None
                 allowed = discord.AllowedMentions(roles=True) if role_id else discord.AllowedMentions.none()
 
@@ -865,9 +845,12 @@ class CtasCog(commands.Cog):
     async def empty_channel_cleanup_loop(self):
         """
         Borra canales de voz de CTA en los siguientes casos:
-          - El canal está VACÍO (sin humanos).
-          - La CTA ya TERMINÓ (end_time < now).
+          - La CTA ya TERMINÓ (end_time + margen < now).
           - La CTA fue CANCELADA o COMPLETADA.
+          - La CTA ya INICIÓ y el canal está VACÍO (sin humanos).
+
+        No se borra por "canal vacío" antes del inicio: el canal se crea
+        ~10 min antes y es normal que nadie entre todavía.
         """
         try:
             result, status = await APIClient.get_ctas_with_voice()
@@ -881,6 +864,15 @@ class CtasCog(commands.Cog):
                 cta_id  = cta.get("id")
                 if not vc_id:
                     continue
+
+                start_iso = cta.get("start_time")
+                try:
+                    start_dt = (
+                        datetime.fromisoformat(start_iso.replace("Z", "+00:00"))
+                        if start_iso else None
+                    )
+                except (ValueError, TypeError):
+                    start_dt = None
 
                 # --- Motivos de borrado ---
                 reason_to_delete = None
@@ -915,6 +907,9 @@ class CtasCog(commands.Cog):
                     continue
 
                 if reason_to_delete is None:
+                    # Antes del inicio el canal suele estar vacío: no borrar.
+                    if start_dt is not None and now < start_dt:
+                        continue
                     humans = [m for m in channel.members if not m.bot]
                     if len(humans) == 0:
                         reason_to_delete = "Canal vacío"
@@ -1240,9 +1235,7 @@ class CtasCog(commands.Cog):
                     channel = self.bot.get_channel(int(ch_id))
                     if channel:
                         msg = await channel.fetch_message(int(msg_id))
-                        view = CtaAnnouncementView(cta_id)
-                        for c in view.children: c.disabled = True
-                        await msg.edit(embed=build_cta_embed(cta), view=view)
+                        await msg.edit(embed=build_cta_embed(cta), view=build_cta_view(cta))
 
             # Notificar
             notified = 0

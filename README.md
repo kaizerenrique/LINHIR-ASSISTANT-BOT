@@ -37,6 +37,9 @@ Autenticado vía **Sanctum** contra la API privada de
 - ✅ **Sincronización bidireccional** de roles (`@Linhir`, `@Publico`) y nicknames.
 - ✅ **Reporte de integridad diario** al canal de oficiales.
 - ✅ **Detección de retiros** del gremio con confirmación por botones.
+- ✅ **CTAs**: anuncios diferidos, canales de voz automáticos y medición de asistencia.
+  Los recordatorios por DM los envía la web (`ctas:send-reminders`); el bot no los duplica.
+- ✅ **Mensajes de CTA** con el mismo formato y botones que publica la web.
 - ✅ **Recordatorios masivos** por DM con barra de progreso en vivo.
 - ✅ **Anuncios por rol** con menciones controladas.
 - ✅ **Sesión HTTP persistente** con reintentos exponenciales.

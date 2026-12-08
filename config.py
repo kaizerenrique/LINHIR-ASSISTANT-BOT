@@ -84,13 +84,12 @@ class Config:
     VOICE_CATEGORY_ID = _int_env("VOICE_CATEGORY_ID")
 
     # =================================================================
-    #  POLLER DE RECORDATORIOS (segundos entre ciclos)
+    #  CTAs
     # =================================================================
-    CTA_REMINDER_POLL_SECONDS = _int_env("CTA_REMINDER_POLL_SECONDS", 60)
+    # Los recordatorios por DM de las CTAs los envía la web
+    # (scheduler `ctas:send-reminders`). El bot no los duplica.
 
-    # =================================================================
-    #  DURACIÓN MÍNIMA DE UNA CTA (minutos)
-    # =================================================================
+    # Duración mínima de una CTA (minutos)
     CTA_MIN_DURATION_MIN = _int_env("CTA_MIN_DURATION_MIN", 15)
 
     # =================================================================
