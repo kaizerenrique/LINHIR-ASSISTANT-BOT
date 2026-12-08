@@ -35,4 +35,5 @@ bot.log
 
 # --- Estado runtime de cogs ---
 state/tasks_panel.json
+state/voice_sessions.json
 state/*.tmp

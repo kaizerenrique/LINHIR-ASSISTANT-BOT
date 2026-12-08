@@ -80,6 +80,11 @@ class Config:
     # =================================================================
     CTA_ANNOUNCE_CHANNEL_ID = _int_env("CTA_ANNOUNCE_CHANNEL_ID")
     CTA_CONTENT_CHANNEL_ID = _int_env("CTA_CONTENT_CHANNEL_ID")
+    # Mencionar el rol al anunciar una CTA. La web no lo menciona por defecto;
+    # se deja en false para mantener el mismo comportamiento.
+    CTA_MENTION_ROLE = os.getenv("CTA_MENTION_ROLE", "false").strip().lower() in (
+        "1", "true", "yes", "si", "sí",
+    )
     # En Config, junto a las otras variables:
     VOICE_CATEGORY_ID = _int_env("VOICE_CATEGORY_ID")
 

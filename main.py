@@ -77,6 +77,12 @@ class LinhirAssistant(commands.Bot):
 
     async def close(self):
         logger.info("🛑 Cerrando bot...")
+        cog = self.get_cog("CtasCog")
+        if cog and hasattr(cog, "flush_all_voice_sessions"):
+            try:
+                await cog.flush_all_voice_sessions()
+            except Exception as exc:
+                logger.warning("No se pudo volcar el tiempo de voz: %s", exc)
         await APIClient.close()
         await super().close()
 

@@ -37,7 +37,8 @@ Autenticado vía **Sanctum** contra la API privada de
 - ✅ **Sincronización bidireccional** de roles (`@Linhir`, `@Publico`) y nicknames.
 - ✅ **Reporte de integridad diario** al canal de oficiales.
 - ✅ **Detección de retiros** del gremio con confirmación por botones.
-- ✅ **CTAs**: anuncios diferidos, canales de voz automáticos y medición de asistencia.
+- ✅ **CTAs**: anuncios diferidos, canales de voz automáticos y medición de asistencia
+  persistente entre reinicios.
   Los recordatorios por DM los envía la web (`ctas:send-reminders`); el bot no los duplica.
 - ✅ **Mensajes de CTA** con el mismo formato y botones que publica la web.
 - ✅ **Tareas y reportes**: publicación de tareas con botón *Reportar*, revisión con
@@ -91,6 +92,9 @@ Autenticado vía **Sanctum** contra la API privada de
 
 El bot requiere en la web un token con abilities `read` y `write`; la cuenta dueña
 del token debe tener `manage_tasks`, `review_reports` y `manage_points`.
+
+> `CTA_MENTION_ROLE=true` hace que los anuncios de CTA mencionen el rol. Por defecto
+> no se menciona, igual que la web.
 
 ---
 

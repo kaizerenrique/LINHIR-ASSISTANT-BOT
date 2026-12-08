@@ -47,6 +47,7 @@ from discord.ext import commands, tasks
 from api_client import APIClient, AuthenticationError, AuthorizationError
 from config import Config
 from utils.helpers import format_number, is_officer, parse_datetime, sanitize_emoji
+from utils.state import load_state, save_state
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,54 @@ _FIELD_VALUE_MAX = 1024
 # Cache en memoria para rastrear cuándo un usuario entra al canal de voz
 # Estructura: { cta_id: { user_id: join_datetime } }
 VOICE_SESSIONS: dict[int, dict[int, datetime]] = {}
+
+VOICE_STATE_FILE = "voice_sessions.json"
+
+
+def _persist_voice_sessions() -> None:
+    """Guarda las sesiones de voz activas para sobrevivir reinicios."""
+    payload = {
+        str(cta_id): {
+            str(user_id): joined_at.isoformat()
+            for user_id, joined_at in sessions.items()
+        }
+        for cta_id, sessions in VOICE_SESSIONS.items()
+        if sessions
+    }
+    save_state(VOICE_STATE_FILE, payload)
+
+
+def _restore_voice_sessions() -> None:
+    """Carga sesiones persistidas y reinicia su conteo desde ahora.
+
+    No se cuenta el tiempo que el bot estuvo caído para no sobreestimar
+    la asistencia. El tiempo previo se envía en `flush_all_voice_sessions`
+    durante un cierre ordenado.
+    """
+    raw = load_state(VOICE_STATE_FILE, {})
+    VOICE_SESSIONS.clear()
+    if not isinstance(raw, dict):
+        return
+
+    now = datetime.now(timezone.utc)
+    for cta_key, users in raw.items():
+        try:
+            cta_id = int(cta_key)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(users, dict):
+            continue
+        restored: dict[int, datetime] = {}
+        for user_key in users:
+            try:
+                restored[int(user_key)] = now
+            except (TypeError, ValueError):
+                continue
+        if restored:
+            VOICE_SESSIONS[cta_id] = restored
+
+    if VOICE_SESSIONS:
+        logger.info("Sesiones de voz restauradas: %d CTA(s)", len(VOICE_SESSIONS))
 
 
 # ===================================================================== #
@@ -363,7 +412,7 @@ class CtaAnnouncementView(discord.ui.View):
 # ===================================================================== #
 
 class AnnouncementTimeView(discord.ui.View):
-    """Vista para que el oficial decida cuándo se envía el ping."""
+    """Vista para que el oficial decida cuándo se envía el anuncio."""
 
     def __init__(self, cta_id: int, channel_id: int, role_id: int, author_id: int, start_time: datetime, timeout: int = 60):
         super().__init__(timeout=timeout)
@@ -636,6 +685,7 @@ class CtasCog(commands.Cog):
     # ================================================================== #
 
     async def cog_load(self):
+        _restore_voice_sessions()
         await self._verify_cta_publications()
         self.announcement_loop.start()
         self.voice_channel_loop.start()
@@ -645,6 +695,8 @@ class CtasCog(commands.Cog):
         self.announcement_loop.cancel()
         self.voice_channel_loop.cancel()
         self.empty_channel_cleanup_loop.cancel()
+        # El volcado de voz se hace en LinhirAssistant.close() para no perder
+        # el seguimiento de usuarios presentes durante un reload de extensión.
 
     async def _verify_cta_publications(self):
         try:
@@ -804,8 +856,13 @@ class CtasCog(commands.Cog):
 
                 embed = build_cta_embed(cta_payload)
                 view = build_cta_view(cta_payload)
-                content = f"<@&{role_id}>" if role_id else None
-                allowed = discord.AllowedMentions(roles=True) if role_id else discord.AllowedMentions.none()
+                mention_role = bool(Config.CTA_MENTION_ROLE and role_id)
+                content = f"<@&{role_id}>" if mention_role else None
+                allowed = (
+                    discord.AllowedMentions(roles=True)
+                    if mention_role
+                    else discord.AllowedMentions.none()
+                )
 
                 try:
                     msg = await channel.send(content=content, embed=embed, view=view, allowed_mentions=allowed)
@@ -840,6 +897,7 @@ class CtasCog(commands.Cog):
     def _flush_voice_sessions(self, cta_id: int):
         """Descarta sesiones de voz huérfanas de una CTA."""
         VOICE_SESSIONS.pop(cta_id, None)
+        _persist_voice_sessions()
 
     @tasks.loop(minutes=1)
     async def empty_channel_cleanup_loop(self):
@@ -1008,6 +1066,7 @@ class CtasCog(commands.Cog):
                     seconds = int((datetime.now(timezone.utc) - join_time).total_seconds())
                     if seconds > 0:
                         await APIClient.add_voice_time(cta_id, str(member.id), seconds)
+                _persist_voice_sessions()
 
         # ENTRÓ (o se movió a un canal CTA)
         if after.channel:
@@ -1016,6 +1075,7 @@ class CtasCog(commands.Cog):
                 if cta_id not in VOICE_SESSIONS:
                     VOICE_SESSIONS[cta_id] = {}
                 VOICE_SESSIONS[cta_id][member.id] = datetime.now(timezone.utc)
+                _persist_voice_sessions()
 
                 try:
                     result, status = await APIClient.get_cta(cta_id)
@@ -1033,6 +1093,38 @@ class CtasCog(commands.Cog):
                             except Exception: pass
                 except Exception as exc:
                     logger.error("Error consultando CTA en voz: %s", exc)
+
+    async def flush_all_voice_sessions(self) -> None:
+        """Envía a la API los segundos acumulados de todas las sesiones activas."""
+        now = datetime.now(timezone.utc)
+        sent = 0
+
+        for cta_id, sessions in list(VOICE_SESSIONS.items()):
+            for user_id, joined_at in list(sessions.items()):
+                seconds = int((now - joined_at).total_seconds())
+                if seconds <= 0:
+                    sessions.pop(user_id, None)
+                    continue
+                try:
+                    await APIClient.add_voice_time(cta_id, str(user_id), seconds)
+                    sessions.pop(user_id, None)
+                    sent += 1
+                except (AuthenticationError, AuthorizationError) as exc:
+                    logger.warning(
+                        "No se pudo guardar tiempo de voz de la CTA #%s: %s",
+                        cta_id, exc,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Error guardando tiempo de voz de la CTA #%s: %s",
+                        cta_id, exc,
+                    )
+            if not sessions:
+                VOICE_SESSIONS.pop(cta_id, None)
+
+        _persist_voice_sessions()
+        if sent:
+            logger.info("Sesiones de voz enviadas al cerrar: %d", sent)
 
     async def _get_cta_id_by_voice_channel(self, voice_channel_id: int) -> int | None:
         try:
@@ -1133,7 +1225,7 @@ class CtasCog(commands.Cog):
             # 2. Preguntar cuándo anunciar
             embed = discord.Embed(
                 title="📅 CTA Creada Exitosamente",
-                description="¿Cuándo deseas que se envíe el anuncio (Ping) a Discord?",
+                description="¿Cuándo deseas que se envíe el anuncio a Discord?",
                 color=Config.EMBED_COLOR
             )
             ch_id = Config.CTA_ANNOUNCE_CHANNEL_ID if visibilidad.value == "linhir" else Config.CTA_CONTENT_CHANNEL_ID
