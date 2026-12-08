@@ -1,5 +1,6 @@
 """Tests del embed y utilidades de cofres."""
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from cogs.chests import (
     _assignment_text,
     _character_entries,
     _collect_map_options,
+    _send_chest_embed,
     build_chests_embed,
 )
 
@@ -139,3 +141,34 @@ def test_collect_map_options_caps_at_25():
 
     assert len(options) == 25
     assert extra == 5
+
+
+class _FakeFollowup:
+    def __init__(self):
+        self.kwargs = None
+
+    async def send(self, **kwargs):
+        self.kwargs = kwargs
+
+
+class _FakeInteraction:
+    def __init__(self):
+        self.followup = _FakeFollowup()
+
+
+def test_send_chest_embed_omits_view_when_none():
+    interaction = _FakeInteraction()
+
+    asyncio.run(_send_chest_embed(interaction, object(), None))
+
+    assert "view" not in interaction.followup.kwargs
+    assert interaction.followup.kwargs["ephemeral"] is True
+
+
+def test_send_chest_embed_includes_view_when_present():
+    interaction = _FakeInteraction()
+    view = object()
+
+    asyncio.run(_send_chest_embed(interaction, object(), view))
+
+    assert interaction.followup.kwargs["view"] is view

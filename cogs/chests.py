@@ -35,6 +35,21 @@ def _truncate(text: str, limit: int) -> str:
     return text[: max(0, limit - 1)] + "…"
 
 
+async def _send_chest_embed(
+    interaction: discord.Interaction,
+    embed: discord.Embed,
+    view: discord.ui.View | None,
+) -> None:
+    """Envía el embed omitiendo `view` cuando no hay mapas.
+
+    discord.py rechaza `view=None` explícito; hay que omitir el kwarg.
+    """
+    if view is None:
+        await interaction.followup.send(embed=embed, ephemeral=True)
+    else:
+        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+
+
 def _character_entries(payload: dict) -> list[dict]:
     """Normaliza la respuesta de cofres a una lista de {character, assignments}."""
     if not isinstance(payload, dict):
@@ -312,8 +327,12 @@ class ChestCharacterSelect(discord.ui.Select):
             await interaction.followup.send(error, ephemeral=True)
             return
 
+        # `view=None` explícito no es válido en discord.py; un View vacío
+        # limpia el selector de personajes cuando el personaje no tiene mapas.
         await interaction.edit_original_response(
-            content=None, embed=embed, view=view
+            content=None,
+            embed=embed,
+            view=view if view is not None else discord.ui.View(),
         )
 
 
@@ -442,7 +461,7 @@ class ChestsCog(commands.Cog):
             )
         view = ChestMapView(interaction.user.id, maps) if maps else None
 
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        await _send_chest_embed(interaction, embed, view)
 
     @cofre_group.command(
         name="buscar",
@@ -496,7 +515,7 @@ class ChestsCog(commands.Cog):
             if error:
                 await interaction.followup.send(error, ephemeral=True)
                 return
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            await _send_chest_embed(interaction, embed, view)
             return
 
         view = ChestCharacterView(self, interaction.user.id, matches)
