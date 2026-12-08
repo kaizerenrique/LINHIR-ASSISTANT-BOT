@@ -489,3 +489,108 @@ class APIClient:
             "performed_by_discord_id": str(performed_by_discord_id),
         }
         return await cls._request("POST", "/points/spend", payload)
+    # ============================ Reequipos ============================
+
+    @classmethod
+    async def get_pending_reequipments(cls) -> tuple[dict, int]:
+        """GET /api/bot/reequipments/announcements/pending"""
+        return await cls._get("/reequipments/announcements/pending")
+
+    @classmethod
+    async def mark_reequipment_announced(
+        cls,
+        event_id: int,
+        channel_id: int | str,
+        message_id: int | str,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reequipments/events/{eventId}/announced"""
+        payload = {
+            "channel_id": str(channel_id),
+            "message_id": str(message_id),
+        }
+        return await cls._request(
+            "POST",
+            f"/reequipments/events/{int(event_id)}/announced",
+            payload,
+        )
+
+    @classmethod
+    async def create_reequipment_request(
+        cls,
+        event_id: int,
+        actor_discord_user_id: str,
+        requested_for_discord_user_id: str | None = None,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reequipments/requests"""
+        payload: dict = {
+            "event_id": int(event_id),
+            "actor_discord_user_id": str(actor_discord_user_id),
+        }
+        if requested_for_discord_user_id:
+            payload["requested_for_discord_user_id"] = str(
+                requested_for_discord_user_id
+            )
+        return await cls._request("POST", "/reequipments/requests", payload)
+
+    @classmethod
+    async def get_pending_reequipment_requests(
+        cls,
+        reviewer_discord_user_id: str,
+    ) -> tuple[dict, int]:
+        """GET /api/bot/reequipments/requests/pending?reviewer_discord_user_id=..."""
+        return await cls._get(
+            f"/reequipments/requests/pending"
+            f"?reviewer_discord_user_id={reviewer_discord_user_id}"
+        )
+
+    @classmethod
+    async def approve_reequipment_request(
+        cls,
+        request_id: int,
+        actor_discord_user_id: str,
+        notes: str | None = None,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reequipments/requests/{id}/approve"""
+        payload: dict = {"actor_discord_user_id": str(actor_discord_user_id)}
+        if notes:
+            payload["notes"] = notes
+        return await cls._request(
+            "POST",
+            f"/reequipments/requests/{int(request_id)}/approve",
+            payload,
+        )
+
+    @classmethod
+    async def reject_reequipment_request(
+        cls,
+        request_id: int,
+        actor_discord_user_id: str,
+        reason: str,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reequipments/requests/{id}/reject"""
+        payload = {
+            "actor_discord_user_id": str(actor_discord_user_id),
+            "reason": reason[:2000],
+        }
+        return await cls._request(
+            "POST",
+            f"/reequipments/requests/{int(request_id)}/reject",
+            payload,
+        )
+
+    @classmethod
+    async def deliver_reequipment_request(
+        cls,
+        request_id: int,
+        actor_discord_user_id: str,
+        notes: str | None = None,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reequipments/requests/{id}/deliver"""
+        payload: dict = {"actor_discord_user_id": str(actor_discord_user_id)}
+        if notes:
+            payload["notes"] = notes
+        return await cls._request(
+            "POST",
+            f"/reequipments/requests/{int(request_id)}/deliver",
+            payload,
+        )

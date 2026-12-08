@@ -44,6 +44,8 @@ Autenticado vía **Sanctum** contra la API privada de
 - ✅ **Tareas y reportes**: publicación de tareas con botón *Reportar*, revisión con
   botones *Aprobar/Rechazar* y sincronización con la web.
 - ✅ **Puntos y ranking** integrados con el ranking de la web.
+- ✅ **Reequipos**: anuncio de muertes con botón de solicitud (integrante u oficial),
+  revisión por comandos de oficial y seguimiento en la web. Sin DMs.
 - ✅ **Recordatorios masivos** por DM con barra de progreso en vivo.
 - ✅ **Anuncios por rol** con menciones controladas.
 - ✅ **Sesión HTTP persistente** con reintentos exponenciales.
@@ -70,6 +72,8 @@ Autenticado vía **Sanctum** contra la API privada de
 | `/puntos` | `ver` | Puntos y posición (propios o de otro miembro) | Todos / Oficiales (a otros) |
 | `/puntos` | `agregar` / `gastar` | Ajustes manuales de puntos (envía DM) | Oficiales |
 | `/puntos` | `historial` | Historial de movimientos de un miembro | Oficiales |
+| `/reequipo` | `pendientes` | Lista las solicitudes de reequipo pendientes | Oficiales |
+| `/reequipo` | `aprobar` / `rechazar` / `entregar` | Resuelve una solicitud de reequipo | Oficiales |
 | `/recordar` | — | Envía un DM a todos los miembros con un rol | Oficiales |
 | `/anuncio` | — | Menciona a un rol en un canal con un mensaje | Oficiales |
 
@@ -89,6 +93,8 @@ Autenticado vía **Sanctum** contra la API privada de
 | `TASK_REVIEW_CHANNEL_ID` | Canal donde llegan los reportes con botones **Aprobar/Rechazar**. |
 | `TASK_POLL_SECONDS` | Segundos entre sincronizaciones (mínimo 15, default 60). |
 | `TASK_ANNOUNCE_EXISTING` | `true` publica en Discord las tareas que ya existían al arrancar. |
+| `REEQUIP_ANNOUNCE_CHANNEL_ID` | Canal donde se publican las muertes con botón **Solicitar reequipo**. |
+| `REEQUIP_POLL_SECONDS` | Segundos entre anuncios de reequipo (mínimo 30, default 120). |
 
 El bot requiere en la web un token con abilities `read` y `write`; la cuenta dueña
 del token debe tener `manage_tasks`, `review_reports` y `manage_points`.

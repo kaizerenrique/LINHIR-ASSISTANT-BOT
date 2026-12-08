@@ -112,6 +112,14 @@ class Config:
     )
 
     # =================================================================
+    #  REEQUIPOS
+    # =================================================================
+    # Canal donde se publican las muertes elegibles con botón de solicitud.
+    REEQUIP_ANNOUNCE_CHANNEL_ID = _int_env("REEQUIP_ANNOUNCE_CHANNEL_ID")
+    # Segundos entre ciclos de anuncios de reequipo (mínimo 30).
+    REEQUIP_POLL_SECONDS = _int_env("REEQUIP_POLL_SECONDS", 120)
+
+    # =================================================================
     #  HELPERS
     # =================================================================
     @classmethod
