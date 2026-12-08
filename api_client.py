@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from urllib.parse import quote
 
 import aiohttp
 
@@ -594,3 +595,40 @@ class APIClient:
             f"/reequipments/requests/{int(request_id)}/deliver",
             payload,
         )
+
+    # ============================ Cofres ============================
+
+    @classmethod
+    async def get_chests_member(cls, discord_user_id: str) -> tuple[dict, int]:
+        """GET /api/bot/chests/members/{discordUserId}"""
+        return await cls._get(f"/chests/members/{discord_user_id}")
+
+    @classmethod
+    async def search_chest_characters(cls, query: str) -> tuple[dict, int]:
+        """GET /api/bot/chests/characters?q=..."""
+        safe_query = quote(query.strip()[:80])
+        return await cls._get(f"/chests/characters?q={safe_query}")
+
+    @classmethod
+    async def get_chest_character(cls, albion_id: str | int) -> tuple[dict, int]:
+        """GET /api/bot/chests/characters/{albionId}"""
+        return await cls._get(f"/chests/characters/{albion_id}")
+
+    @classmethod
+    async def download_chest_image(
+        cls,
+        url: str,
+    ) -> tuple[bytes | None, str | None, int]:
+        """Descarga un mapa privado de cofre con el Bearer del bot."""
+        if url.startswith("/"):
+            url = f"{Config.API_BASE_URL}{url}"
+        session = await cls.get_session()
+        try:
+            async with session.get(url, headers={"Accept": "*/*"}) as resp:
+                if resp.status != 200:
+                    return None, None, resp.status
+                content = await resp.read()
+                return content, resp.headers.get("Content-Type"), resp.status
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logger.warning("No se pudo descargar el mapa del cofre: %s", exc)
+            return None, None, 500

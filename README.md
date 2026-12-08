@@ -46,6 +46,8 @@ Autenticado vía **Sanctum** contra la API privada de
 - ✅ **Puntos y ranking** integrados con el ranking de la web.
 - ✅ **Reequipos**: anuncio de muertes con botón de solicitud (integrante u oficial),
   revisión por comandos de oficial y seguimiento en la web. Sin DMs.
+- ✅ **Cofres**: consulta de solo lectura de cofres asignados y mapas privados de
+  propiedad/edificio, con selección interactiva.
 - ✅ **Recordatorios masivos** por DM con barra de progreso en vivo.
 - ✅ **Anuncios por rol** con menciones controladas.
 - ✅ **Sesión HTTP persistente** con reintentos exponenciales.
@@ -74,6 +76,8 @@ Autenticado vía **Sanctum** contra la API privada de
 | `/puntos` | `historial` | Historial de movimientos de un miembro | Oficiales |
 | `/reequipo` | `pendientes` | Lista las solicitudes de reequipo pendientes | Oficiales |
 | `/reequipo` | `aprobar` / `rechazar` / `entregar` | Resuelve una solicitud de reequipo | Oficiales |
+| `/cofre` | `ver` | Muestra los cofres asignados y sus mapas (propios; a otros solo oficiales) | Todos / Oficiales (a otros) |
+| `/cofre` | `buscar` | Busca un personaje por nombre y consulta sus cofres | Oficiales |
 | `/recordar` | — | Envía un DM a todos los miembros con un rol | Oficiales |
 | `/anuncio` | — | Menciona a un rol en un canal con un mensaje | Oficiales |
 
@@ -97,7 +101,15 @@ Autenticado vía **Sanctum** contra la API privada de
 | `REEQUIP_POLL_SECONDS` | Segundos entre anuncios de reequipo (mínimo 30, default 120). |
 
 El bot requiere en la web un token con abilities `read` y `write`; la cuenta dueña
-del token debe tener `manage_tasks`, `review_reports` y `manage_points`.
+del token debe tener `manage_tasks`, `review_reports`, `manage_points` y
+`manage_reequipments`.
+
+### Cofres
+
+`/cofre ver` y `/cofre buscar` son de **solo lectura**: no crean, editan ni liberan
+asignaciones. Los mapas se descargan con el Bearer del bot y se envían como adjunto
+efímero, porque la web los sirve como archivos privados. La búsqueda está limitada a
+oficiales y devuelve como máximo 25 coincidencias.
 
 > `CTA_MENTION_ROLE=true` hace que los anuncios de CTA mencionen el rol. Por defecto
 > no se menciona, igual que la web.

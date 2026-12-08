@@ -37,6 +37,7 @@ COGS = (
     "cogs.tasks",
     "cogs.points",
     "cogs.reequipments",
+    "cogs.chests",
 )
 
 

@@ -8,7 +8,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import utils.state as state_module
 from api_client import APIClient
-from cogs import tasks as tasks_module
 from cogs.tasks import TasksCog
 from config import Config
 
