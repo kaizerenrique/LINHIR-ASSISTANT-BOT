@@ -93,6 +93,20 @@ class Config:
     CTA_MIN_DURATION_MIN = _int_env("CTA_MIN_DURATION_MIN", 15)
 
     # =================================================================
+    #  TAREAS, REPORTES Y PUNTOS
+    # =================================================================
+    # Canal donde se publican las tareas activas (embed + botón Reportar).
+    TASK_CHANNEL_ID = _int_env("TASK_CHANNEL_ID")
+    # Canal donde se publican los reportes pendientes (botones Aprobar/Rechazar).
+    TASK_REVIEW_CHANNEL_ID = _int_env("TASK_REVIEW_CHANNEL_ID")
+    # Segundos entre ciclos de sincronización (mínimo 15).
+    TASK_POLL_SECONDS = _int_env("TASK_POLL_SECONDS", 60)
+    # ¿Publicar en Discord las tareas que ya existían al arrancar por primera vez?
+    TASK_ANNOUNCE_EXISTING = os.getenv("TASK_ANNOUNCE_EXISTING", "false").strip().lower() in (
+        "1", "true", "yes", "si", "sí",
+    )
+
+    # =================================================================
     #  HELPERS
     # =================================================================
     @classmethod

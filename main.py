@@ -34,6 +34,8 @@ COGS = (
     "cogs.activities",
     "cogs.ctas",  
     "cogs.compositions",
+    "cogs.tasks",
+    "cogs.points",
 )
 
 

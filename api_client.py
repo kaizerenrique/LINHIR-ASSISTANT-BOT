@@ -92,8 +92,9 @@ class APIClient:
                             method, path, body,
                         )
                         raise AuthorizationError(
-                            "El bot no tiene permisos para este comando. "
-                            "Verifica las abilities del token."
+                            "El bot no tiene permisos para esta acción. Verifica las "
+                            "abilities del token y que la cuenta de Discord esté vinculada "
+                            "en la web con el permiso necesario."
                             + (f" Detalle: {detail}" if detail else "")
                         )
 
@@ -342,3 +343,149 @@ class APIClient:
     async def clear_voice_channel(cls, cta_id: int) -> tuple[dict, int]:
         """POST /api/bot/ctas/{id}/clear-voice-channel"""
         return await cls._request("POST", f"/ctas/{int(cta_id)}/clear-voice-channel")
+
+    # ============================ Tareas ============================
+
+    @classmethod
+    async def get_tasks(cls) -> tuple[dict | list, int]:
+        """GET /api/bot/tasks — tareas activas."""
+        return await cls._get("/tasks")
+
+    @classmethod
+    async def create_task(
+        cls,
+        name: str,
+        points: int,
+        description: str | None = None,
+        repeatable: bool = False,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/tasks"""
+        payload: dict = {
+            "name": name[:255],
+            "points": max(1, int(points)),
+            "repeatable": bool(repeatable),
+        }
+        if description is not None:
+            payload["description"] = description
+        return await cls._request("POST", "/tasks", payload)
+
+    @classmethod
+    async def update_task(cls, task_id: int, **fields) -> tuple[dict, int]:
+        """PUT /api/bot/tasks/{id}"""
+        if isinstance(fields.get("name"), str):
+            fields["name"] = fields["name"][:255]
+        return await cls._request("PUT", f"/tasks/{int(task_id)}", fields)
+
+    @classmethod
+    async def delete_task(cls, task_id: int) -> tuple[dict, int]:
+        """DELETE /api/bot/tasks/{id} — desactiva la tarea."""
+        return await cls._request("DELETE", f"/tasks/{int(task_id)}")
+
+    # ============================ Reportes ============================
+
+    @classmethod
+    async def get_pending_reports(cls) -> tuple[dict | list, int]:
+        """GET /api/bot/reports/pending"""
+        return await cls._get("/reports/pending")
+
+    @classmethod
+    async def create_report(
+        cls,
+        task_id: int,
+        discord_user_id: str,
+        evidence: str | None = None,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/reports"""
+        payload: dict = {
+            "task_id": int(task_id),
+            "discord_user_id": str(discord_user_id),
+        }
+        if evidence:
+            payload["evidence"] = evidence
+        return await cls._request("POST", "/reports", payload)
+
+    @classmethod
+    async def approve_report(
+        cls,
+        report_id: int,
+        reviewer_discord_id: str,
+        notes: str | None = None,
+    ) -> tuple[dict, int]:
+        """PUT /api/bot/reports/{id}/approve"""
+        payload: dict = {"reviewer_discord_id": str(reviewer_discord_id)}
+        if notes:
+            payload["notes"] = notes
+        return await cls._request("PUT", f"/reports/{int(report_id)}/approve", payload)
+
+    @classmethod
+    async def reject_report(
+        cls,
+        report_id: int,
+        reviewer_discord_id: str,
+        reason: str,
+    ) -> tuple[dict, int]:
+        """PUT /api/bot/reports/{id}/reject"""
+        payload = {
+            "reviewer_discord_id": str(reviewer_discord_id),
+            "reason": reason[:2000],
+        }
+        return await cls._request("PUT", f"/reports/{int(report_id)}/reject", payload)
+
+    # ============================ Puntos ============================
+
+    @classmethod
+    async def get_ranking(cls, limit: int = 10) -> tuple[dict | list, int]:
+        """GET /api/bot/ranking?limit=N"""
+        safe_limit = max(1, min(100, int(limit)))
+        return await cls._get(f"/ranking?limit={safe_limit}")
+
+    @classmethod
+    async def get_user_points(cls, discord_user_id: str) -> tuple[dict, int]:
+        """GET /api/bot/points/{discord_user_id}"""
+        return await cls._get(f"/points/{discord_user_id}")
+
+    @classmethod
+    async def get_points_history(
+        cls,
+        discord_user_id: str,
+        limit: int = 10,
+    ) -> tuple[dict | list, int]:
+        """GET /api/bot/points/history/{discord_user_id}?limit=N"""
+        safe_limit = max(1, min(100, int(limit)))
+        return await cls._get(
+            f"/points/history/{discord_user_id}?limit={safe_limit}"
+        )
+
+    @classmethod
+    async def add_points(
+        cls,
+        discord_user_id: str,
+        amount: int,
+        reason: str,
+        performed_by_discord_id: str,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/points/add"""
+        payload = {
+            "discord_user_id": str(discord_user_id),
+            "amount": max(1, int(amount)),
+            "reason": reason[:255],
+            "performed_by_discord_id": str(performed_by_discord_id),
+        }
+        return await cls._request("POST", "/points/add", payload)
+
+    @classmethod
+    async def spend_points(
+        cls,
+        discord_user_id: str,
+        amount: int,
+        reason: str,
+        performed_by_discord_id: str,
+    ) -> tuple[dict, int]:
+        """POST /api/bot/points/spend"""
+        payload = {
+            "discord_user_id": str(discord_user_id),
+            "amount": max(1, int(amount)),
+            "reason": reason[:255],
+            "performed_by_discord_id": str(performed_by_discord_id),
+        }
+        return await cls._request("POST", "/points/spend", payload)

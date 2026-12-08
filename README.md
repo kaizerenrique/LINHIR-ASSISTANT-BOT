@@ -40,6 +40,9 @@ Autenticado vía **Sanctum** contra la API privada de
 - ✅ **CTAs**: anuncios diferidos, canales de voz automáticos y medición de asistencia.
   Los recordatorios por DM los envía la web (`ctas:send-reminders`); el bot no los duplica.
 - ✅ **Mensajes de CTA** con el mismo formato y botones que publica la web.
+- ✅ **Tareas y reportes**: publicación de tareas con botón *Reportar*, revisión con
+  botones *Aprobar/Rechazar* y sincronización con la web.
+- ✅ **Puntos y ranking** integrados con el ranking de la web.
 - ✅ **Recordatorios masivos** por DM con barra de progreso en vivo.
 - ✅ **Anuncios por rol** con menciones controladas.
 - ✅ **Sesión HTTP persistente** con reintentos exponenciales.
@@ -57,11 +60,37 @@ Autenticado vía **Sanctum** contra la API privada de
 | `/register` | `manager` | Registra a otro miembro | Oficiales |
 | `/register` | `update` | Sincroniza roles según estado actual en Albion | Todos / Oficiales (a otros) |
 | `/report` | — | Genera el reporte de integridad de miembros | Oficiales |
+| `/tarea` | `listar` | Lista las tareas activas (paginado) | Todos |
+| `/tarea` | `reportar` | Reporta una tarea completada (evidencia opcional) | Todos |
+| `/tarea` | `pendientes` | Lista los reportes pendientes | Oficiales |
+| `/tarea` | `aprobar` / `rechazar` | Resuelve un reporte por ID (alternativa a los botones) | Oficiales |
+| `/tarea` | `crear` / `editar` / `desactivar` / `activar` | Gestión de tareas | Oficiales |
+| `/ranking` | — | Ranking de puntos del gremio | Todos |
+| `/puntos` | `ver` | Puntos y posición (propios o de otro miembro) | Todos / Oficiales (a otros) |
+| `/puntos` | `agregar` / `gastar` | Ajustes manuales de puntos (envía DM) | Oficiales |
+| `/puntos` | `historial` | Historial de movimientos de un miembro | Oficiales |
 | `/recordar` | — | Envía un DM a todos los miembros con un rol | Oficiales |
 | `/anuncio` | — | Menciona a un rol en un canal con un mensaje | Oficiales |
 
 > **Nota**: "Oficiales" incluye administradores nativos de Discord **y** cualquier
-> rol cuyo ID esté listado en `OFFICER_ROLE_IDS` del `.env`.
+> rol cuyo ID esté listado en `OFFICER_ROLE_IDS` del `.env`. Además, para aprobar
+> reportes o ajustar puntos, el oficial debe estar vinculado a su cuenta web con
+> el permiso correspondiente (`review_reports` / `manage_points`).
+
+> **DM de tareas**: la web envía el DM al aprobar o rechazar un reporte; el bot
+> no lo duplica. Los DMs de `agregar`/`gastar` puntos sí los envía el bot.
+
+### Canales de tareas y puntos
+
+| Variable | Uso |
+|---|---|
+| `TASK_CHANNEL_ID` | Canal donde se publican las tareas con botón **Reportar**. |
+| `TASK_REVIEW_CHANNEL_ID` | Canal donde llegan los reportes con botones **Aprobar/Rechazar**. |
+| `TASK_POLL_SECONDS` | Segundos entre sincronizaciones (mínimo 15, default 60). |
+| `TASK_ANNOUNCE_EXISTING` | `true` publica en Discord las tareas que ya existían al arrancar. |
+
+El bot requiere en la web un token con abilities `read` y `write`; la cuenta dueña
+del token debe tener `manage_tasks`, `review_reports` y `manage_points`.
 
 ---
 
