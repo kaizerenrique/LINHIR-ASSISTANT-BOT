@@ -521,6 +521,7 @@ class APIClient:
         event_id: int,
         actor_discord_user_id: str,
         requested_for_discord_user_id: str | None = None,
+        actor_is_officer: bool = False,
     ) -> tuple[dict, int]:
         """POST /api/bot/reequipments/requests"""
         payload: dict = {
@@ -531,18 +532,24 @@ class APIClient:
             payload["requested_for_discord_user_id"] = str(
                 requested_for_discord_user_id
             )
+        if actor_is_officer:
+            payload["actor_is_officer"] = True
         return await cls._request("POST", "/reequipments/requests", payload)
 
     @classmethod
     async def get_pending_reequipment_requests(
         cls,
         reviewer_discord_user_id: str,
+        reviewer_is_officer: bool = False,
     ) -> tuple[dict, int]:
         """GET /api/bot/reequipments/requests/pending?reviewer_discord_user_id=..."""
-        return await cls._get(
+        path = (
             f"/reequipments/requests/pending"
             f"?reviewer_discord_user_id={reviewer_discord_user_id}"
         )
+        if reviewer_is_officer:
+            path += "&reviewer_is_officer=1"
+        return await cls._get(path)
 
     @classmethod
     async def approve_reequipment_request(
@@ -550,11 +557,14 @@ class APIClient:
         request_id: int,
         actor_discord_user_id: str,
         notes: str | None = None,
+        actor_is_officer: bool = False,
     ) -> tuple[dict, int]:
         """POST /api/bot/reequipments/requests/{id}/approve"""
         payload: dict = {"actor_discord_user_id": str(actor_discord_user_id)}
         if notes:
             payload["notes"] = notes
+        if actor_is_officer:
+            payload["actor_is_officer"] = True
         return await cls._request(
             "POST",
             f"/reequipments/requests/{int(request_id)}/approve",
@@ -567,12 +577,15 @@ class APIClient:
         request_id: int,
         actor_discord_user_id: str,
         reason: str,
+        actor_is_officer: bool = False,
     ) -> tuple[dict, int]:
         """POST /api/bot/reequipments/requests/{id}/reject"""
         payload = {
             "actor_discord_user_id": str(actor_discord_user_id),
             "reason": reason[:2000],
         }
+        if actor_is_officer:
+            payload["actor_is_officer"] = True
         return await cls._request(
             "POST",
             f"/reequipments/requests/{int(request_id)}/reject",
@@ -585,11 +598,14 @@ class APIClient:
         request_id: int,
         actor_discord_user_id: str,
         notes: str | None = None,
+        actor_is_officer: bool = False,
     ) -> tuple[dict, int]:
         """POST /api/bot/reequipments/requests/{id}/deliver"""
         payload: dict = {"actor_discord_user_id": str(actor_discord_user_id)}
         if notes:
             payload["notes"] = notes
+        if actor_is_officer:
+            payload["actor_is_officer"] = True
         return await cls._request(
             "POST",
             f"/reequipments/requests/{int(request_id)}/deliver",

@@ -375,31 +375,36 @@ class ReequipmentsCog(commands.Cog):
             _, victim_id = _ids_from_message(interaction.message)
 
         officer = await is_officer(interaction)
-        requested_for = None
+        actor_id = str(interaction.user.id)
+        victim_discord = await resolve_victim_discord(victim_id) if victim_id else None
 
-        if officer:
-            if not victim_id:
+        if victim_discord:
+            if actor_id != victim_discord and not officer:
                 await interaction.followup.send(
-                    "❌ No se pudo identificar el personaje de esta muerte. "
-                    "Usa el módulo de reequipos en la web.",
+                    "❌ Este anuncio corresponde a otro miembro. Solo esa persona "
+                    "o un oficial puede solicitar el reequipo.",
                     ephemeral=True,
                 )
                 return
-            requested_for = await resolve_victim_discord(victim_id)
-            if not requested_for:
-                await interaction.followup.send(
-                    "❌ No se pudo identificar una cuenta de Discord vinculada al "
-                    "personaje. Si está vinculado por web, crea la solicitud desde "
-                    "`/admin/reequipos`.",
-                    ephemeral=True,
-                )
-                return
+            requested_for = victim_discord
+        elif officer:
+            await interaction.followup.send(
+                "❌ No se pudo identificar una cuenta de Discord vinculada al "
+                "personaje. Si está vinculado por web, crea la solicitud desde "
+                "`/admin/reequipos`.",
+                ephemeral=True,
+            )
+            return
+        else:
+            # La web validará si la muerte pertenece al personaje del actor.
+            requested_for = None
 
         try:
             result, status = await APIClient.create_reequipment_request(
                 event_id=event_id,
-                actor_discord_user_id=str(interaction.user.id),
+                actor_discord_user_id=actor_id,
                 requested_for_discord_user_id=requested_for,
+                actor_is_officer=officer,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             await interaction.followup.send(f"🔐 {exc}", ephemeral=True)
@@ -476,7 +481,8 @@ class ReequipmentsCog(commands.Cog):
 
         try:
             result, status = await APIClient.get_pending_reequipment_requests(
-                str(interaction.user.id)
+                str(interaction.user.id),
+                reviewer_is_officer=True,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             await interaction.followup.send(f"🔐 {exc}", ephemeral=True)
@@ -559,6 +565,7 @@ class ReequipmentsCog(commands.Cog):
                 request_id=solicitud_id,
                 actor_discord_user_id=str(interaction.user.id),
                 notes=(notas or "").strip() or None,
+                actor_is_officer=True,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             await interaction.followup.send(f"🔐 {exc}", ephemeral=True)
@@ -608,6 +615,7 @@ class ReequipmentsCog(commands.Cog):
                 request_id=solicitud_id,
                 actor_discord_user_id=str(interaction.user.id),
                 reason=reason,
+                actor_is_officer=True,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             await interaction.followup.send(f"🔐 {exc}", ephemeral=True)
@@ -652,6 +660,7 @@ class ReequipmentsCog(commands.Cog):
                 request_id=solicitud_id,
                 actor_discord_user_id=str(interaction.user.id),
                 notes=(notas or "").strip() or None,
+                actor_is_officer=True,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             await interaction.followup.send(f"🔐 {exc}", ephemeral=True)

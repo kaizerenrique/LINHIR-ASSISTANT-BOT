@@ -12,6 +12,35 @@ from cogs import reequipments as ree
 from cogs.reequipments import ReequipmentsCog
 
 
+class _FakeResponse:
+    def __init__(self):
+        self.deferred = False
+
+    async def defer(self, **kwargs):
+        self.deferred = True
+
+
+class _FakeFollowup:
+    def __init__(self):
+        self.messages = []
+
+    async def send(self, content=None, **kwargs):
+        self.messages.append(content)
+
+
+class _FakeUser:
+    id = 222
+
+
+class _FakeInteraction:
+    def __init__(self):
+        self.response = _FakeResponse()
+        self.followup = _FakeFollowup()
+        self.user = _FakeUser()
+        self.message = None
+        self.guild = None
+
+
 class _FakeMessage:
     def __init__(self, message_id=100):
         self.id = message_id
@@ -86,3 +115,64 @@ def test_resolve_victim_discord(monkeypatch):
 
     ree._members_cache = {}
     ree._members_cache_ts = 0.0
+
+
+def _panel_state(tmp_path, victim_id="456"):
+    state_module.STATE_DIR = tmp_path
+    state_module.save_state(
+        "reequipments_panel.json",
+        {"events": {"987": {"victim_id": victim_id, "victim_name": "Kaizer"}}},
+    )
+
+
+def test_non_officer_cannot_request_another_members_death(monkeypatch, tmp_path):
+    _panel_state(tmp_path)
+    calls = []
+
+    async def fake_is_officer(interaction):
+        return False
+
+    async def fake_resolve(victim_id):
+        return "999"
+
+    async def fake_create(**kwargs):
+        calls.append(kwargs)
+        return {"success": True}, 201
+
+    monkeypatch.setattr(ree, "is_officer", fake_is_officer)
+    monkeypatch.setattr(ree, "resolve_victim_discord", fake_resolve)
+    monkeypatch.setattr(APIClient, "create_reequipment_request", fake_create)
+
+    interaction = _FakeInteraction()
+    cog = ReequipmentsCog(None)
+    asyncio.run(cog._handle_request(interaction, 987))
+
+    assert calls == []
+    assert interaction.followup.messages
+    assert "otro miembro" in interaction.followup.messages[0]
+
+
+def test_member_can_request_their_own_death(monkeypatch, tmp_path):
+    _panel_state(tmp_path)
+    calls = []
+
+    async def fake_is_officer(interaction):
+        return False
+
+    async def fake_resolve(victim_id):
+        return "222"
+
+    async def fake_create(**kwargs):
+        calls.append(kwargs)
+        return {"success": True, "request": {"id": 1, "status": "pending"}}, 201
+
+    monkeypatch.setattr(ree, "is_officer", fake_is_officer)
+    monkeypatch.setattr(ree, "resolve_victim_discord", fake_resolve)
+    monkeypatch.setattr(APIClient, "create_reequipment_request", fake_create)
+
+    interaction = _FakeInteraction()
+    cog = ReequipmentsCog(None)
+    asyncio.run(cog._handle_request(interaction, 987))
+
+    assert calls[0]["requested_for_discord_user_id"] == "222"
+    assert calls[0]["actor_is_officer"] is False

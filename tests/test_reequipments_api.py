@@ -67,3 +67,19 @@ def test_reequipment_endpoints(monkeypatch):
 
     assert calls[7][:2] == ("POST", "/reequipments/requests/7/deliver")
     assert calls[7][2] == {"actor_discord_user_id": "111"}
+
+
+def test_reequipment_officer_flags(monkeypatch):
+    calls = _patch(monkeypatch)
+
+    _run(APIClient.create_reequipment_request(5, "111", "222", actor_is_officer=True))
+    _run(APIClient.get_pending_reequipment_requests("111", reviewer_is_officer=True))
+    _run(APIClient.approve_reequipment_request(7, "111", actor_is_officer=True))
+    _run(APIClient.reject_reequipment_request(7, "111", "no", actor_is_officer=True))
+    _run(APIClient.deliver_reequipment_request(7, "111", actor_is_officer=True))
+
+    assert calls[0][2]["actor_is_officer"] is True
+    assert calls[1][1].endswith("reviewer_is_officer=1")
+    assert calls[2][2]["actor_is_officer"] is True
+    assert calls[3][2]["actor_is_officer"] is True
+    assert calls[4][2]["actor_is_officer"] is True
