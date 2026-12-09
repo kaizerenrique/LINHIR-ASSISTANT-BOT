@@ -429,7 +429,10 @@ class IdentityCog(commands.Cog):
 
         allied_role_ids = await self._get_allied_role_ids()
         roles_to_remove = []
-        if linhir_role and linhir_role in member.roles:
+        # Si la API devuelve a Linhir como "gremio aliado", el rol a añadir es
+        # el propio @Linhir: no debe retirarse.
+        is_linhir_itself = guild_role is not None and guild_role.id == Config.LINHIR_ROLE_ID
+        if linhir_role and linhir_role in member.roles and not is_linhir_itself:
             roles_to_remove.append(linhir_role)
         for role in member.roles:
             if role.id in allied_role_ids and (not guild_role or role.id != guild_role.id):
@@ -469,8 +472,11 @@ class IdentityCog(commands.Cog):
             "roles_added": [], "roles_removed": [], "errors": [],
         }
 
+        # Proteger los roles que se pretenden añadir aunque ya estén puestos:
+        # si un rol aparece en ambas listas, debe conservarse.
+        add_ids = {r.id for r in roles_to_add if r}
         roles_to_add    = [r for r in roles_to_add if r and r not in member.roles]
-        roles_to_remove = [r for r in roles_to_remove if r and r in member.roles and r not in roles_to_add]
+        roles_to_remove = [r for r in roles_to_remove if r and r in member.roles and r.id not in add_ids]
 
         if new_nick is not None and member.nick != new_nick:
             try:
@@ -514,11 +520,20 @@ class IdentityCog(commands.Cog):
         try:
             result, status = await APIClient.get_allied_guilds()
             if status == 200 and result.get("success"):
+                # La web puede incluir a Linhir entre los "aliados" (fila [LH]).
+                # Los roles base nunca deben tratarse como roles de otro gremio.
+                base_role_ids = {
+                    rid for rid in (
+                        Config.LINHIR_ROLE_ID,
+                        Config.PUBLICO_ROLE_ID,
+                        Config.HRL_ROLE_ID,
+                    ) if rid
+                }
                 IdentityCog._allied_roles_cache = {
                     int(g["discord_role_id"])
                     for g in result.get("guilds", [])
                     if g.get("discord_role_id")
-                }
+                } - base_role_ids
                 IdentityCog._allied_cache_ts = now
         except (AuthenticationError, AuthorizationError) as exc:
             logger.warning("No se pudo refrescar aliados: %s", exc)

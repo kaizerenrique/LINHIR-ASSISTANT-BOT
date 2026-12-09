@@ -28,11 +28,12 @@ MAX_NAMES_IN_EMBED = 15
 # ===================================================================== #
 
 class RemoveRoleView(discord.ui.View):
-    """Botones para confirmar la remoción del rol @Linhir."""
+    """Botones para confirmar la actualización de roles de un retirado."""
 
-    def __init__(self, target: discord.Member, timeout: int = 7200):
+    def __init__(self, target: discord.Member, character: dict, timeout: int = 7200):
         super().__init__(timeout=timeout)
         self.target = target
+        self.character = character
         self.responded = False
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -44,7 +45,7 @@ class RemoveRoleView(discord.ui.View):
             return False
         return True
 
-    @discord.ui.button(label="Quitar @Linhir", style=discord.ButtonStyle.danger, emoji="🚫")
+    @discord.ui.button(label="Actualizar roles", style=discord.ButtonStyle.danger, emoji="🔄")
     async def confirm_remove(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.responded:
             await interaction.response.send_message(
@@ -52,44 +53,58 @@ class RemoveRoleView(discord.ui.View):
             )
             return
 
-        linhir_role = self.target.guild.get_role(Config.LINHIR_ROLE_ID)
-        if not linhir_role:
+        identity_cog = interaction.client.get_cog("IdentityCog")
+        if not identity_cog:
             await interaction.response.send_message(
-                "❌ No se encontró el rol @Linhir en el servidor.", ephemeral=True
+                "❌ IdentityCog no cargado.", ephemeral=True
             )
             return
 
-        if linhir_role not in self.target.roles:
+        allied_guild = self.character.get("allied_guild")
+        decision = "allied" if allied_guild else "public"
+        character = {
+            "name": self.character.get("name") or self.target.display_name,
+            "guild_name": (allied_guild or {}).get("guild_name"),
+        }
+
+        try:
+            actions = await identity_cog._dispatch_role_changes(
+                self.target, decision, character,
+                allied_guild=allied_guild, previous_state=None,
+            )
+        except discord.Forbidden:
             await interaction.response.send_message(
-                f"ℹ️ **{self.target.display_name}** ya no tiene @Linhir.", ephemeral=True
+                "⚠️ El bot no tiene permisos para cambiar roles. "
+                "Verifica la jerarquía de roles.",
+                ephemeral=True,
+            )
+            return
+        except discord.HTTPException:
+            logger.exception("Error actualizando roles de retirado")
+            await interaction.response.send_message(
+                "❌ Error al actualizar los roles. Contacta a un administrador.",
+                ephemeral=True,
+            )
+            return
+
+        if decision == "allied":
+            msg = (
+                f"✅ @Linhir retirado. **{self.target.display_name}** conserva @HRL "
+                "y recibe el rol de su gremio aliado."
             )
         else:
-            try:
-                await self.target.remove_roles(
-                    linhir_role,
-                    reason=f"Linhir report: removido por {interaction.user}",
-                )
-                await interaction.response.send_message(
-                    f"✅ Rol @Linhir removido de **{self.target.display_name}**.",
-                    ephemeral=True,
-                )
-                logger.info(
-                    "Rol @Linhir removido de %s por %s", self.target, interaction.user
-                )
-            except discord.Forbidden:
-                await interaction.response.send_message(
-                    "⚠️ El bot no tiene permisos para remover el rol. "
-                    "Verifica la jerarquía de roles.",
-                    ephemeral=True,
-                )
-                return
-            except discord.HTTPException as exc:
-                logger.exception("Error removiendo rol: %s", exc)
-                await interaction.response.send_message(
-                    "❌ Error al remover el rol. Contacta a un administrador.",
-                    ephemeral=True,
-                )
-                return
+            msg = (
+                f"✅ @Linhir y @HRL retirados de **{self.target.display_name}**. "
+                "Queda como @Publico."
+            )
+        if actions.get("errors"):
+            msg += "\n⚠️ " + " · ".join(actions["errors"])
+
+        await interaction.response.send_message(msg, ephemeral=True)
+        logger.info(
+            "Roles de retirado actualizados: %s → %s (por %s)",
+            self.target, decision, interaction.user,
+        )
 
         self.responded = True
         self._disable_all()
@@ -369,7 +384,7 @@ class ReportsCog(commands.Cog):
             # 3. Botones de retiro
             for member, character in new_leavers:
                 emb = self._build_leaver_embed(member, character)
-                await channel.send(embed=emb, view=RemoveRoleView(member))
+                await channel.send(embed=emb, view=RemoveRoleView(member, character))
 
         except discord.HTTPException as exc:
             logger.exception("Error enviando reporte: %s", exc)
@@ -498,21 +513,36 @@ class ReportsCog(commands.Cog):
         return embed
 
     def _build_leaver_embed(self, member: discord.Member, character: dict) -> discord.Embed:
+        allied_guild = character.get("allied_guild") or {}
+        guild_name = (
+            character.get("guild_name")
+            or allied_guild.get("guild_name")
+            or "Sin gremio"
+        )
+
+        if allied_guild:
+            outcome = (
+                "**Destino:** gremio aliado de HRL.\n"
+                "Al aplicar: se retira `@Linhir`, conserva `@HRL` y recibe el rol del nuevo gremio."
+            )
+        else:
+            outcome = (
+                "**Destino:** gremio externo a HRL o sin gremio.\n"
+                "Al aplicar: se retiran `@Linhir` y `@HRL`."
+            )
+
         embed = discord.Embed(
             title="🔔 Retiro del gremio detectado",
             description=(
                 f"**{member.display_name}** ({member.mention}) ya no pertenece "
-                f"al gremio Linhir en Albion pero aún conserva `@Linhir` en Discord."
+                f"al gremio Linhir en Albion pero aún conserva `@Linhir` en Discord.\n\n"
+                f"{outcome}"
             ),
             color=0xE67E22,
         )
-        embed.add_field(name="Personaje", value=character["name"], inline=True)
-        embed.add_field(
-            name="Gremio actual",
-            value=character.get("guild_name") or "Sin gremio",
-            inline=True,
-        )
-        embed.set_footer(text="¿Deseas retirar el rol @Linhir?")
+        embed.add_field(name="Personaje", value=character.get("name", "—"), inline=True)
+        embed.add_field(name="Gremio actual", value=guild_name, inline=True)
+        embed.set_footer(text="¿Actualizar roles según su gremio actual?")
         return embed
     
     # ------------------------------------------------------------------ #
