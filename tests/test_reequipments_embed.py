@@ -69,6 +69,13 @@ def test_reequipment_embed_without_equipment():
     assert embed.thumbnail.url is None
 
 
+def test_reequipment_embed_without_battle():
+    embed = build_reequipment_embed(_event(battle_id=None, battle_url=None))
+
+    assert "**Batalla:** Enfrentamiento" in embed.description
+    assert embed.url is None
+
+
 def test_reequipment_view_custom_id():
     async def build():
         return build_reequipment_view(987)

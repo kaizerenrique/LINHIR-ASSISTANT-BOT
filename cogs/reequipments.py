@@ -94,7 +94,7 @@ def build_reequipment_embed(event: dict) -> discord.Embed:
             f"**Personaje:** {victim_name}",
             f"**Fecha:** {_parse_ts(event.get('timestamp'))}",
             f"**Zona:** {event.get('kill_area') or 'No disponible'}",
-            f"**Batalla:** {event.get('battle_id', 'No disponible')}",
+            f"**Batalla:** {event.get('battle_id') or 'Enfrentamiento'}",
             "",
             "**Equipo perdido:**",
             _build_items_text(items),
@@ -515,7 +515,7 @@ class ReequipmentsCog(commands.Cog):
             )
             value = (
                 f"👤 {character.get('Name') or event.get('victim_name') or '—'}\n"
-                f"⚔️ Batalla {event.get('battle_id', '—')} · "
+                f"⚔️ {('Batalla ' + str(event['battle_id'])) if event.get('battle_id') else 'Enfrentamiento'} · "
                 f"Muerte {event.get('id', '—')}\n"
                 f"🎒 {item_names or 'Sin equipo'}"
             )
